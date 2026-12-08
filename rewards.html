@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rewards – FlexUp</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+  <div class="card highlight">
+    <div class="hero">
+      <div class="ring" id="lvRing"><div><span id="lvNum">1</span><small>LEVEL</small></div></div>
+      <div class="txt">
+        <h2 style="margin-top:0">⭐ <span id="xp">0</span> XP</h2>
+        <p id="lvText" style="margin:0 0 8px;font-size:1.05em"></p>
+        <div class="bar"><i id="lv"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">🏅 Your badges</h2>
+    <p class="mut">Badges unlock as you practise – linked to real sessions, not random games.</p>
+    <div class="row" id="badges" style="flex-wrap:wrap;gap:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">📅 Last 7 days (good reps)</h2>
+    <div id="week"></div>
+  </div>
+
+  <div class="card mut">
+    <p style="margin:0">One rest day does not break your streak. Extra reps beyond the goal give limited extra XP. <b>Never push through sharp pain</b> – safety always comes first.</p>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("Rewards");
+const points = xp();
+const level = 1 + Math.floor(points / 200), into = points % 200;
+$("xp").textContent = points;
+$("lvNum").textContent = level;
+$("lv").style.width = into / 2 + "%";
+$("lvRing").style.setProperty("--p", into / 2);
+$("lvText").textContent = `Level ${level} · ${200 - into} XP to next level`;
+
+$("badges").innerHTML = badgesEarned().map(b =>
+  `<span class="badge${b.got ? " got" : ""}"><span style="font-size:1.6em">${b.got ? b.ic : "🔒"}</span><br>${b.name}<br><small>${b.how}</small></span>`
+).join("");
+
+const today = dayNo(Date.now());
+$("week").innerHTML = [6,5,4,3,2,1,0].map(a => {
+  const v = db.sessions.filter(s => dayNo(s.time) === today - a).reduce((t, s) => t + (s.good || 0), 0);
+  return `<div class="row">
+    <span style="width:3.2em;font-weight:700">${new Date(Date.now() - a * 864e5).toLocaleDateString("en", {weekday: "short"})}</span>
+    <div class="bar" style="flex:1"><i style="width:${Math.min(100, v * 3)}%"></i></div>
+    <span style="width:2em;text-align:right;font-weight:700">${v}</span>
+  </div>`;
+}).join("");
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timeline</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+<div class="demo">⚠ DEMO ONLY. This model is trained on SIMULATED data. It is not a medical prediction and does not tell you when you will recover.</div>
+<div class="card" style="margin-top:14px"><select id="ex"></select><div id="out" style="margin-top:12px"></div></div>
+<div class="card mut" id="about"></div>
+</main>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("Goal Timeline (Demo)");
+for (const [k, e] of Object.entries(EXERCISES)) $("ex").add(new Option((ICON[k] || "") + " " + e.name, k));
+if (db.sessions.length) $("ex").value = db.sessions.at(-1).exercise;
+const model = trainTimeline();
+$("about").textContent = `Method: ridge regression on 600 simulated cases. Inputs: angle still needed, exercise days per week, average pain. Average error on its own simulated data: ${model.error.toFixed(1)} weeks. Accuracy on real patients: unknown.`;
+function show() {
+  const k = $("ex").value, goal = db.plan[k].target, s = db.sessions.filter(x => x.exercise === k && x.best !== null);
+  if (openAlerts().length) return $("out").innerHTML = '<p class="warn">Estimate hidden because of a safety alert. Speak to your therapist.</p>';
+  if (s.length < 3) return $("out").innerHTML = `<div class="empty"><div class="icon">🗓</div><p>Complete ${3 - s.length} more session(s) to see the demo estimate.</p></div>`;
+  const recent = s.slice(-3), now = Math.max(...recent.map(x => x.best));
+  const pain = recent.reduce((a, x) => a + x.painAfter, 0) / recent.length;
+  let body = chart(`${EXERCISES[k].metric} so far (goal ${goal}°)`, s.slice(-20).map(x => x.best), 0, 180);
+  if (now >= goal) body += "<p><b>🎉 You reached the angle goal set by your therapist.</b> This does not mean you are fully recovered. Ask your therapist what comes next.</p>";
+  else if (daysThisWeek() === 0) body += "<p>No exercise in the last 7 days, so no estimate.</p>";
+  else {
+    const w = model.predict(timelineX(goal - now, daysThisWeek(), pain));
+    body += `<p>Demo estimate to reach the angle goal:</p><div class="big-num">${Math.max(1, Math.floor(w - model.error))}–${Math.max(2, Math.ceil(w + model.error))} weeks</div><p class="mut">Simulated model. Real recovery can be very different.</p>`;
+  }
+  $("out").innerHTML = body;
+}
+$("ex").onchange = show; show();
+</script>
+</body>
+</html>

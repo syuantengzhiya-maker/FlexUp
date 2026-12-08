@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FlexUp – Home</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+
+  <!-- Role chooser -->
+  <div id="roleChooser" hidden>
+    <div class="card splash">
+      <div class="logo">🏃</div>
+      <h2>FlexUp</h2>
+      <p class="mut" style="margin:0 0 20px">Home physio that actually sees how you move</p>
+      <button type="button" class="role-patient" id="pickPatient">
+        <span class="ic">👤</span>
+        <strong>I am a patient</strong>
+        <small>Register once · train with camera AI · track progress</small>
+      </button>
+      <div>
+        <button type="button" class="role-therapist" id="pickTherapist">I am a physiotherapist</button>
+      </div>
+      <p class="mut" style="margin:16px 0 0;font-size:.78em">No complex login for patients. Name + IC only.</p>
+    </div>
+  </div>
+
+  <!-- Patient registration (first time) -->
+  <div id="regBox" hidden>
+    <div class="card highlight">
+      <span class="chip teal">First time here</span>
+      <h2 style="margin-top:12px">Tell us who you are</h2>
+      <p class="mut">We create a private patient code for your physiotherapist. Video stays on this device.</p>
+      <label style="display:block;margin:12px 0 6px;font-weight:700">Full name</label>
+      <input id="regName" type="text" autocomplete="name" placeholder="e.g. Ahmad bin Ali">
+      <label style="display:block;margin:12px 0 6px;font-weight:700">IC / MyKad number</label>
+      <input id="regIC" type="text" inputmode="numeric" placeholder="e.g. 900101145678" autocomplete="off">
+      <button class="pri btn-block start-big" id="regGo" style="margin-top:16px">Create my patient code</button>
+      <p class="warn" id="regErr" style="margin-bottom:0"></p>
+    </div>
+  </div>
+
+  <!-- Patient home -->
+  <div id="patientHome" hidden>
+    <div class="card danger" id="alertCard" hidden>
+      <h2>⚠ Please pause</h2>
+      <p class="warn" style="margin:0">Safety alert on file. Contact your physiotherapist before training again.</p>
+    </div>
+
+    <div class="card highlight">
+      <div class="hero">
+        <div class="txt">
+          <p class="mut" style="margin:0;font-weight:700" id="greet">Hello</p>
+          <h2 style="margin:2px 0 6px" id="helloName">Patient</h2>
+          <p id="nudge" style="margin:0 0 10px"></p>
+          <span class="flame">🔥 <span id="streak">0</span> day streak</span>
+          <span class="mut" style="margin-left:10px;font-weight:700" id="weekDays"></span>
+        </div>
+      </div>
+      <div style="margin-top:14px;padding:12px;border-radius:14px;background:rgba(13,148,136,.08);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <div class="mut" style="font-size:.75rem;font-weight:700">YOUR PATIENT CODE</div>
+          <div style="font-size:1.5rem;font-weight:900;letter-spacing:.12em" id="codeShow">------</div>
+        </div>
+        <span class="chip">Show this to your physio</span>
+      </div>
+    </div>
+
+    <div class="card" id="planCard">
+      <h2 style="margin-top:0">Today’s exercises</h2>
+      <div id="todayPlan"></div>
+      <p class="mut" id="planHint" style="margin-bottom:0"></p>
+    </div>
+
+    <div class="card">
+      <a class="btn pri start-big btn-block" href="progress.html">📈 My results</a>
+      <a class="btn ghost start-big btn-block" href="rewards.html" style="margin-top:10px">🏆 Stars & rewards</a>
+    </div>
+
+    <div class="card mut">
+      <label class="check"><input type="checkbox" id="big"> Larger text</label>
+      <label class="check"><input type="checkbox" id="voice"> Voice during exercise</label>
+    </div>
+  </div>
+
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("FlexUp");
+
+const chooser = $("roleChooser");
+const regBox = $("regBox");
+const patientHome = $("patientHome");
+
+function showPatientHome() {
+  patientHome.hidden = false;
+  const hour = new Date().getHours();
+  $("greet").textContent = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  $("helloName").textContent = db.patientName || "Patient";
+  $("codeShow").textContent = db.patientCode || patientCode() || "------";
+  $("streak").textContent = streak();
+  $("weekDays").textContent = daysThisWeek() + " of " + db.days + " days this week";
+
+  const alerts = openAlerts();
+  if (alerts.length) $("alertCard").hidden = false;
+
+  const risk = dropoutRisk(), gap = daysSinceLast();
+  let text = "When you are ready, start today’s exercises below.";
+  if (db.sessions.length) {
+    text = risk === "high" ? "A short session still counts. Go gently." : "You are doing well. Keep a steady pace.";
+    if (gap > 2) text = "It has been a few days. Start gently today.";
+  }
+  if (alerts.length) text = "Safety first. Speak to your therapist before continuing.";
+  $("nudge").textContent = text;
+
+  const plan = todayExercises();
+  const planEl = $("todayPlan");
+  if (!plan.length) {
+    planEl.innerHTML = `<div class="empty"><div class="icon">📋</div><p>No exercises yet.<br>Your physiotherapist will set a plan.</p></div>`;
+    $("planHint").textContent = "";
+  } else if (alerts.length) {
+    planEl.innerHTML = `<p class="warn">Exercises locked until your therapist checks the alert.</p>`;
+  } else {
+    const doneCount = plan.filter(k => db.todayDone[k]).length;
+    const next = plan.find(k => !db.todayDone[k]) || plan[0];
+    planEl.innerHTML = plan.map((k, i) => {
+      const p = todaysPlan(k);
+      const isDone = !!db.todayDone[k];
+      return `<div class="plan-item${isDone ? " done" : ""}">
+        <div class="num">${isDone ? "✓" : (ICON[k] || "•")}</div>
+        <div class="meta">
+          <strong>${EXERCISES[k].name}</strong>
+          <span class="mut">${p.sets} sets · ${p.reps} reps${isDone ? " · Done" : ""}</span>
+        </div>
+      </div>`;
+    }).join("") + (doneCount < plan.length
+      ? `<a class="btn pri btn-block start-big" href="exercises.html?ex=${next}" style="margin-top:14px">▶ Start exercising</a>` : "");
+    $("planHint").textContent = doneCount === plan.length
+      ? "All done for today. Rest is part of recovery."
+      : doneCount + " of " + plan.length + " done. Tap Start, then pick an exercise.";
+  }
+
+  $("big").checked = db.big;
+  $("voice").checked = db.voice;
+  $("big").onchange = () => { db.big = $("big").checked; save(); layout("FlexUp"); };
+  $("voice").onchange = () => { db.voice = $("voice").checked; save(); };
+}
+
+if (!db.role) {
+  chooser.hidden = false;
+  $("pickPatient").onclick = () => {
+    setRole("patient");
+    db.big = true; db.voice = true; save();
+    location.reload();
+  };
+  $("pickTherapist").onclick = () => { setRole("therapist"); location.href = "therapist.html"; };
+} else if (db.role === "therapist") {
+  location.href = "therapist.html";
+} else if (!db.patientName || !db.patientIC || !db.patientCode) {
+  regBox.hidden = false;
+  $("regGo").onclick = async () => {
+    $("regErr").textContent = "";
+    try {
+      const r = await registerPatient($("regName").value, $("regIC").value);
+      $("regErr").className = "ok-text";
+      $("regErr").textContent = (r.existing ? "Welcome back! Code " : "Your code is ") + r.code;
+      setTimeout(() => location.reload(), 600);
+    } catch (e) {
+      $("regErr").className = "warn";
+      $("regErr").textContent = e.message || "Could not register";
+    }
+  };
+} else {
+  showPatientHome();
+}
+</script>
+</body>
+</html>

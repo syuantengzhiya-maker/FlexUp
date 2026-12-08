@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After Exercise – Physio Companion</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+<form id="form">
+  <div class="card">
+    <h2>😖 Pain now: <span id="painV"></span>/10 <span class="face" id="painFace"></span></h2>
+    <input type="range" id="pain" min="0" max="10">
+    <div class="mut">0 = no pain · 10 = worst imaginable</div>
+  </div>
+  <div class="card">
+    <h2>💦 How hard was it? <span id="difficultyV"></span>/10 <span class="face" id="diffFace"></span></h2>
+    <input type="range" id="difficulty" min="0" max="10" value="5">
+  </div>
+  <div class="card">
+    <h2>🔥 Motivation to continue: <span id="motivationV"></span>/10 <span class="face" id="motFace"></span></h2>
+    <input type="range" id="motivation" min="0" max="10" value="5">
+  </div>
+  <div class="card">
+    <h2>💬 How do you feel?</h2>
+    <div class="chips">
+      <label class="chip"><input type="checkbox" value="better"> 😊 I feel better</label>
+      <label class="chip"><input type="checkbox" value="nochange"> 😐 No change yet</label>
+      <label class="chip"><input type="checkbox" value="tired"> 😴 Tired</label>
+      <label class="chip"><input type="checkbox" value="bored"> 🥱 Boring</label>
+      <label class="chip"><input type="checkbox" value="notime"> ⏱ Little time</label>
+    </div>
+  </div>
+  <div class="card safety">
+    <h2 class="warn">🛑 Safety check – tick if any apply</h2>
+    <div class="chips">
+      <label class="chip danger"><input type="checkbox" value="swelling"> Swelling</label>
+      <label class="chip danger"><input type="checkbox" value="numb"> Numbness or tingling</label>
+      <label class="chip danger"><input type="checkbox" value="sharp"> Sharp or severe pain</label>
+      <label class="chip danger"><input type="checkbox" value="gaveway"> Knee or joint gave way</label>
+    </div>
+  </div>
+  <button class="pri btn-block">✅ Save session</button>
+</form>
+
+<div id="result" hidden>
+  <div class="card" id="resultCard">
+    <h2 id="resultTitle">Saved</h2>
+    <div class="big-num" id="resultScore" style="font-size:1.8em"></div>
+    <p id="resultMsg"></p>
+  </div>
+  <div class="card" id="nextCard">
+    <h2>What's next?</h2>
+    <div id="nextActions"></div>
+  </div>
+</div>
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("After Exercise");
+const p = db.pending;
+
+if (!p) {
+  $("form").hidden = true;
+  $("result").hidden = false;
+  $("resultCard").innerHTML = `
+    <div class="empty">
+      <div class="icon">📋</div>
+      <p>No session to save.</p>
+      <a class="btn pri" href="exercises.html">Start exercising</a>
+    </div>`;
+  $("nextCard").hidden = true;
+} else {
+  $("pain").value = p.stopped ? Math.max(db.painStop, p.painBefore) : p.painBefore;
+}
+
+const FACE = {
+  pain: v => v <= 1 ? "😀" : v <= 3 ? "🙂" : v <= 5 ? "😐" : v <= 7 ? "😣" : "😭",
+  diff: v => v <= 2 ? "😌" : v <= 5 ? "🙂" : v <= 7 ? "😅" : "🥵",
+  mot:  v => v <= 2 ? "😞" : v <= 5 ? "😐" : v <= 7 ? "🙂" : "🤩"
+};
+const faceId = {pain: ["painFace", FACE.pain], difficulty: ["diffFace", FACE.diff], motivation: ["motFace", FACE.mot]};
+for (const k of ["pain", "difficulty", "motivation"]) {
+  const f = () => { $(k + "V").textContent = $(k).value; $(faceId[k][0]).textContent = faceId[k][1](+$(k).value); };
+  $(k).oninput = f;
+  f();
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  if (!db.pending) return;
+
+  const tags = [...document.querySelectorAll("#form input:checked")].map(i => i.value);
+  const painAfter = +$("pain").value;
+  const alert = p.stopped
+    || painAfter >= db.painStop
+    || painAfter - p.painBefore >= db.painRise
+    || tags.some(t => ["swelling", "numb", "sharp", "gaveway"].includes(t));
+
+  const {stopped, ...base} = p;
+  db.sessions.push({
+    time: new Date().toISOString(),
+    ...base,
+    painAfter,
+    difficulty: +$("difficulty").value,
+    motivation: +$("motivation").value,
+    tags,
+    alert
+  });
+
+  // Mark this exercise done for today's checklist (only if not a pure stop/hurt with 0 good reps)
+  if (!alert || p.good > 0) markDoneToday(p.exercise);
+
+  db.pending = null;
+  save();
+  try { if (db.patientCode) setPatientCode(db.patientCode); pushSessionToCloud(db.sessions.at(-1)); } catch (e) {}
+
+  // Result UI
+  $("form").hidden = true;
+  $("result").hidden = false;
+
+  const pct = p.goal ? Math.round(100 * p.good / p.goal) : 0;
+  // Simple results: focus on what the user did, not ML jargon
+  let scoreLine = `${p.good} of ${p.goal} good reps`;
+  if (p.best != null) scoreLine += ` · Best ${p.best}°`;
+  if (p.score != null) scoreLine += ` · ${p.score} pts`;
+  $("resultScore").textContent = scoreLine;
+
+  if (alert) {
+    $("resultCard").className = "card danger";
+    $("resultTitle").textContent = "Please stop and rest";
+    $("resultMsg").innerHTML = `<p class="warn">Contact your physiotherapist. If pain is severe, or you have swelling or numbness, seek care promptly.</p>`;
+  } else {
+    $("resultCard").className = "card ok";
+    $("resultTitle").textContent = pct >= 80 ? "🎉 Well done!" : pct >= 50 ? "👍 Good work" : "Session saved";
+    let msg = "You finished this exercise. Rest if you need to.";
+    if (tags.includes("tired") || tags.includes("bored")) msg = "Feeling tired is normal. Rest is part of recovery.";
+    else if (pct >= 80) msg = "Nice control today. Keep this steady pace.";
+    else if (tags.includes("nochange")) msg = "Day-to-day change can be hard to feel. Check Results to see your numbers over time.";
+    $("resultMsg").textContent = msg;
+  }
+
+  const remaining = todayExercises().filter(k => !db.todayDone[k]);
+  let actions = "";
+
+  if (alert) {
+    actions = `<a class="btn ghost btn-block" href="index.html">Back to Home</a>`;
+  } else if (remaining.length) {
+    actions = `
+      <p class="mut" style="margin-top:0">${remaining.length} more today.</p>
+      <a class="btn pri btn-block" href="index.html">Next exercise</a>
+      <a class="btn ghost btn-block" href="progress.html">See my results</a>`;
+  } else {
+    actions = `
+      <p class="ok-text" style="margin-top:0">All done for today. 🎉</p>
+      <a class="btn pri btn-block" href="progress.html">See my results</a>
+      <a class="btn ghost btn-block" href="rewards.html">Stars &amp; rewards</a>
+      <a class="btn ghost btn-block" href="index.html">Home</a>`;
+  }
+  $("nextActions").innerHTML = actions;
+  scrollTo(0, 0);
+};
+</script>
+</body>
+</html>

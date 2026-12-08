@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Form data – FlexUp</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+<div class="card"><h2>🧠 What is ML in this app</h2><div class="scroll"><table>
+  <tr><th>Feature</th><th>Method</th><th>Training data</th></tr>
+  <tr><td>Body tracking</td><td>MediaPipe Pose</td><td>Pre-trained by Google</td></tr>
+  <tr><td>Squat form</td><td>k-NN</td><td>Your recordings</td></tr>
+  <tr><td>Goal timeline</td><td>Ridge regression</td><td>Simulated</td></tr>
+  <tr><td>Giving-up risk</td><td>Logistic regression</td><td>Simulated</td></tr></table></div>
+  <p class="mut" style="margin-bottom:0">Pain alerts and rep adjustments are fixed safety rules, not ML.</p>
+  <p class="warn" style="margin-bottom:0">Timeline &amp; dropout-risk numbers on other pages use <b>simulated</b> data only – not real patient predictions.</p></div>
+<div class="card"><h2>🎥 Record squat data</h2><p class="mut">A physiotherapist should confirm the labels. People with knee problems must not do wrong movements on purpose.</p>
+  <div class="row">Person code <input type="text" id="person" value="P1" maxlength="12"> <select id="label"></select></div>
+  <label class="check"><input type="checkbox" id="ok"> This person consents and can do the movement safely</label>
+  <button class="pri" id="record">⏺ Record</button></div>
+<div class="card"><h2>📊 Model</h2><p id="info"></p><div class="row"><button id="evaluate">Test accuracy</button><button id="export">Export CSV</button><button id="clear">Clear data</button></div>
+  <p>Import CSV: <input type="file" id="import" accept=".csv"></p><div class="scroll" id="out"></div></div>
+</main>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("Form data (therapist)");
+for (const [k, v] of Object.entries(FORM)) $("label").add(new Option(v, k));
+function info() {
+  $("info").textContent = `${db.reps.length} reps from ${new Set(db.reps.map(r => r.person)).size} people. ` +
+    Object.entries(FORM).map(([k, v]) => `${v}: ${db.reps.filter(r => r.label === k).length}`).join(", ") +
+    `. Model ${modelReady() ? "ON" : "OFF (needs 2 labels with 5 reps each)"}.`;
+}
+info();
+$("record").onclick = () => {
+  const person = $("person").value.trim();
+  if (!/^[\w-]{1,12}$/.test(person) || !$("ok").checked) return alert("Use a code such as P1 (not a real name) and tick the consent box.");
+  db.current = {mode: "record", exercise: "squat", person, label: $("label").value, at: Date.now()};
+  save(); location.href = "session.html";
+};
+$("evaluate").onclick = () => {
+  const people = [...new Set(db.reps.map(r => r.person))];
+  if (people.length < 2) return $("out").textContent = "Record at least 2 people to test on an unseen person.";
+  let right = 0, n = 0;
+  const L = Object.keys(FORM), m = Object.fromEntries(L.map(a => [a, Object.fromEntries(L.map(b => [b, 0]))]));
+  people.forEach(p => {
+    const train = db.reps.filter(r => r.person !== p);
+    db.reps.filter(r => r.person === p).forEach(r => { const g = knn(train, r); m[r.label][g]++; n++; if (g === r.label) right++; });
+  });
+  $("out").innerHTML = `<p>Leave-one-person-out: ${right}/${n} correct (${Math.round(100 * right / n)}%) across ${people.length} people.</p>
+    <table><tr><th>Actual \\ Predicted</th>${L.map(l => `<th>${FORM[l]}</th>`).join("")}</tr>${L.map(a => `<tr><th>${FORM[a]}</th>${L.map(b => `<td>${m[a][b]}</td>`).join("")}</tr>`).join("")}</table>`;
+};
+$("export").onclick = () => db.reps.length ? download("squat_reps.csv", db.reps) : alert("No data yet.");
+$("clear").onclick = () => { if (confirm("Delete all squat data?")) { db.reps = []; save(); info(); $("out").textContent = ""; } };
+$("import").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const lines = (await file.text()).trim().split(/\r?\n/).map(l => l.split(",").map(c => c.trim().replace(/^"|"$/g, "")));
+  const head = lines.shift();
+  const rows = lines.map(l => Object.fromEntries(head.map((h, i) => [h, l[i]])))
+    .map(r => ({person: r.person, label: r.label, ...Object.fromEntries(FEATURES.map(f => [f, parseFloat(r[f])]))}))
+    .filter(r => /^[\w-]{1,12}$/.test(r.person) && Object.hasOwn(FORM, r.label) && FEATURES.every(f => Number.isFinite(r[f])));
+  db.reps.push(...rows); save(); info(); e.target.value = ""; alert(`Imported ${rows.length} rows.`);
+};
+</script>
+</body>
+</html>

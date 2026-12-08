@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Therapist – FlexUp</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+
+  <!-- Therapist login -->
+  <div id="loginBox" hidden>
+    <div class="card splash">
+      <div class="logo">🩺</div>
+      <h2>Therapist</h2>
+      <p class="mut">Name + PIN to open your starred patients. First time creates your account.</p>
+      <label style="display:block;text-align:left;margin:12px 0 6px;font-weight:700">Your name</label>
+      <input id="tName" type="text" placeholder="e.g. Wee YS">
+      <label style="display:block;text-align:left;margin:12px 0 6px;font-weight:700">PIN (4+ digits)</label>
+      <input id="tPin" type="password" inputmode="numeric" placeholder="••••">
+      <label style="display:block;text-align:left;margin:12px 0 6px;font-weight:700">Backend API (optional)</label>
+      <input id="apiUrl" type="url" placeholder="http://localhost:8787">
+      <button class="pri btn-block start-big" id="tLogin" style="margin-top:16px">Enter clinic desk</button>
+      <p class="warn" id="tErr" style="margin-bottom:0"></p>
+    </div>
+  </div>
+
+  <div id="desk" hidden>
+    <div class="card highlight">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <p class="mut" style="margin:0;font-weight:700">Signed in</p>
+          <h2 style="margin:2px 0" id="tHello">Therapist</h2>
+        </div>
+        <span class="chip">Clinic desk</span>
+      </div>
+    </div>
+
+    <!-- Search by IC -->
+    <div class="card">
+      <h2 style="margin-top:0">🔍 Find patient by IC</h2>
+      <p class="mut">Patient registers once on their phone (name + IC). Search the same IC here.</p>
+      <div class="row">
+        <input id="searchIC" type="text" inputmode="numeric" placeholder="IC / MyKad" style="flex:1">
+        <button class="pri" id="btnSearch">Search</button>
+      </div>
+      <div id="foundBox" style="margin-top:12px"></div>
+    </div>
+
+    <!-- Starred -->
+    <div class="card">
+      <h2 style="margin-top:0">⭐ My patients</h2>
+      <p class="mut">Starred patients appear every time you sign in.</p>
+      <div id="starList"><div class="empty"><div class="icon">⭐</div><p>No starred patients yet.</p></div></div>
+    </div>
+
+    <!-- Active patient editor -->
+    <div id="activePanel" hidden>
+      <div class="card ai-box">
+        <h2 style="margin-top:0">👤 <span id="actName">Patient</span></h2>
+        <p class="mut" id="actMeta"></p>
+        <div class="row">
+          <button type="button" id="btnStar">⭐ Star this patient</button>
+          <button type="button" class="ghost" id="btnCloseAct">Close</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0">Condition & notes</h2>
+        <select id="condition"></select>
+        <p id="condTip" class="mut" style="margin:8px 0"></p>
+        <textarea id="notes" rows="3" placeholder="Home program description…"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button class="pri" id="saveCond">Save notes</button>
+          <button type="button" id="applyPreset">Condition preset</button>
+          <button type="button" id="aiGen">🤖 AI plan</button>
+        </div>
+        <div id="aiOut" style="margin-top:10px"></div>
+        <button type="button" class="pri" id="aiApply" hidden style="margin-top:8px">Apply AI plan</button>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0">📝 Prescription</h2>
+        <div id="plan"></div>
+        <div class="slider-row"><label>Days / week</label><input type="range" id="days" min="1" max="7"><span class="val" id="daysV"></span></div>
+        <div class="slider-row"><label>Stop at pain</label><input type="range" id="painStop" min="1" max="10"><span class="val" id="painStopV"></span></div>
+        <div class="slider-row"><label>Pain rise</label><input type="range" id="painRise" min="1" max="5"><span class="val" id="painRiseV"></span></div>
+        <button class="pri" id="savePlan" style="margin-top:12px">💾 Save & sync to patient</button>
+        <span id="msg2" class="ok-text"></span>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0">📊 Recent sessions</h2>
+        <div id="sessList" class="scroll"></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+if (!db.role) setRole("therapist");
+layout("Therapist");
+
+let active = null;
+let lastGen = null;
+
+const loginBox = $("loginBox");
+const desk = $("desk");
+
+function needLogin() {
+  return !db.therapistName || !db.therapistId;
+}
+
+async function refreshStars() {
+  const list = await loadStarredPatients();
+  if (!list.length) {
+    $("starList").innerHTML = `<div class="empty"><div class="icon">⭐</div><p>No starred patients yet. Search by IC and star them.</p></div>`;
+    return;
+  }
+  $("starList").innerHTML = list.map(p => {
+    const init = (p.name || "?").trim().charAt(0).toUpperCase();
+    const nSess = (p.sessions || []).length;
+    return `<div class="patient-card" data-code="${p.code}">
+      <div class="avatar">${init}</div>
+      <div class="info"><strong>${p.name || "Patient"}</strong>
+        <span class="mut">IC ${p.ic || "—"} · code ${p.code} · ${nSess} sessions</span></div>
+    </div>`;
+  }).join("");
+  $("starList").querySelectorAll(".patient-card").forEach(el => {
+    el.onclick = async () => {
+      try {
+        const p = apiBase() ? await api("/api/patients/" + el.dataset.code) : list.find(x => x.code === el.dataset.code);
+        openPatient(p);
+      } catch (e) { alert("Could not load patient"); }
+    };
+  });
+}
+
+function openPatient(p) {
+  active = p;
+  window.__lastFoundPatient = p;
+  $("activePanel").hidden = false;
+  $("actName").textContent = p.name || "Patient";
+  $("actMeta").textContent = `IC ${p.ic || "—"} · Code ${p.code} · ${p.condition || "general"}`;
+  // Load plan into local editor from patient record
+  if (p.plan) {
+    for (const [k, v] of Object.entries(p.plan)) {
+      if (db.plan[k]) db.plan[k] = { ...db.plan[k], ...v };
+    }
+  }
+  if (p.condition) db.condition = p.condition;
+  if (p.notes != null) db.notes = p.notes;
+  if (p.days != null) db.days = p.days;
+  if (p.painStop != null) db.painStop = p.painStop;
+  if (p.painRise != null) db.painRise = p.painRise;
+  // fill UI
+  $("condition").value = db.condition || "general";
+  $("notes").value = db.notes || "";
+  showCondTip();
+  renderPlan();
+  $("days").value = db.days; $("daysV").textContent = db.days;
+  $("painStop").value = db.painStop; $("painStopV").textContent = db.painStop + "/10";
+  $("painRise").value = db.painRise; $("painRiseV").textContent = "+" + db.painRise;
+  const sess = (p.sessions || []).slice(-12).reverse();
+  $("sessList").innerHTML = sess.length ? `<table><tr><th>When</th><th>Exercise</th><th>Good</th><th>Pain</th></tr>
+    ${sess.map(s => `<tr><td>${new Date(s.time).toLocaleDateString()}</td><td>${EXERCISES[s.exercise]?.name || s.exercise}</td>
+    <td>${s.good ?? "–"}/${s.goal ?? s.total ?? "–"}</td><td>${s.painBefore ?? "–"}→${s.painAfter ?? "–"}</td></tr>`).join("")}</table>`
+    : `<p class="mut">No sessions logged yet.</p>`;
+  $("activePanel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderPlan() {
+  $("plan").innerHTML = Object.keys(EXERCISES).map(k => {
+    const e = EXERCISES[k], p = db.plan[k];
+    return `<fieldset>
+      <legend><label class="check"><input type="checkbox" data-k="${k}" data-f="on" ${p.on ? "checked" : ""}> ${ICON[k]||""} ${e.name}</label></legend>
+      <div class="slider-row"><label>Reps</label><input type="range" min="1" max="30" data-k="${k}" data-f="reps" value="${p.reps}"><span class="val">${p.reps}</span></div>
+      <div class="slider-row"><label>Sets</label><input type="range" min="1" max="6" data-k="${k}" data-f="sets" value="${p.sets}"><span class="val">${p.sets}</span></div>
+      <div class="slider-row"><label>Hold</label><input type="range" min="0" max="10" data-k="${k}" data-f="hold" value="${p.hold}"><span class="val">${p.hold}</span></div>
+      <div class="slider-row"><label>Target°</label><input type="range" min="${e.min}" max="${e.max}" data-k="${k}" data-f="target" value="${p.target}"><span class="val">${p.target}</span></div>
+      <input type="text" data-k="${k}" data-f="mod" value="${(p.mod||"").replace(/"/g,"&quot;")}" placeholder="Mod notes" style="margin-top:6px">
+    </fieldset>`;
+  }).join("");
+  $("plan").querySelectorAll("input[type=range]").forEach(inp => {
+    inp.oninput = () => { inp.parentElement.querySelector(".val").textContent = inp.value; };
+  });
+}
+
+Object.entries(CONDITIONS).forEach(([k, c]) => $("condition").add(new Option(c.label, k)));
+function showCondTip() {
+  $("condTip").textContent = "Tip: " + (CONDITIONS[$("condition").value] || CONDITIONS.general).tip;
+}
+$("condition").onchange = showCondTip;
+
+["days","painStop","painRise"].forEach(id => {
+  $(id).oninput = () => {
+    if (id === "days") $("daysV").textContent = $("days").value;
+    if (id === "painStop") $("painStopV").textContent = $("painStop").value + "/10";
+    if (id === "painRise") $("painRiseV").textContent = "+" + $("painRise").value;
+  };
+});
+
+if (needLogin()) {
+  loginBox.hidden = false;
+  $("apiUrl").value = apiBase();
+  $("tLogin").onclick = async () => {
+    $("tErr").textContent = "";
+    setApiBase($("apiUrl").value.trim());
+    try {
+      const r = await therapistLogin($("tName").value.trim(), $("tPin").value);
+      db.therapistId = r.id; db.therapistName = r.name; save();
+      location.reload();
+    } catch (e) {
+      $("tErr").textContent = e.message || "Login failed";
+    }
+  };
+} else {
+  desk.hidden = false;
+  $("tHello").textContent = db.therapistName;
+  refreshStars();
+
+  $("btnSearch").onclick = async () => {
+    $("foundBox").innerHTML = "<p class='mut'>Searching…</p>";
+    try {
+      const p = await searchPatientByIC($("searchIC").value);
+      window.__lastFoundPatient = p;
+      $("foundBox").innerHTML = `<div class="patient-card active">
+        <div class="avatar">${(p.name||"?").charAt(0)}</div>
+        <div class="info"><strong>${p.name}</strong>
+          <span class="mut">IC ${p.ic} · code ${p.code} · ${(p.sessions||[]).length} sessions</span></div>
+      </div>
+      <button class="pri" id="openFound" style="margin-top:8px">Open this patient</button>`;
+      $("openFound").onclick = () => openPatient(p);
+    } catch (e) {
+      $("foundBox").innerHTML = `<p class="warn">No patient with that IC. Ask them to open FlexUp once and register with name + IC.</p>`;
+    }
+  };
+
+  $("btnStar").onclick = async () => {
+    if (!active) return;
+    await starPatient(active.code);
+    $("msg2").textContent = "Starred.";
+    refreshStars();
+  };
+  $("btnCloseAct").onclick = () => { $("activePanel").hidden = true; active = null; };
+
+  $("saveCond").onclick = () => {
+    db.condition = $("condition").value;
+    db.notes = $("notes").value.trim();
+    save();
+    $("msg2").textContent = "Notes saved locally — use Save & sync to push.";
+  };
+  $("applyPreset").onclick = () => {
+    applyConditionPreset($("condition").value);
+    renderPlan();
+    $("msg2").textContent = "Preset applied — review then sync.";
+  };
+  $("aiGen").onclick = async () => {
+    $("aiOut").innerHTML = "<p class='mut'>Generating…</p>";
+    lastGen = await generatePlanAI($("notes").value, $("condition").value);
+    const onList = Object.entries(lastGen.plan||{}).filter(([,p])=>p.on)
+      .map(([k,p]) => `<li><b>${EXERCISES[k]?.name||k}</b> ${p.sets}×${p.reps} @${p.target}°</li>`).join("");
+    $("aiOut").innerHTML = `<p class="warn">${lastGen.disclaimer||""}</p><ul>${onList}</ul>
+      <p class="mut">${(lastGen.rationale||[]).join(" · ")}</p>`;
+    $("aiApply").hidden = false;
+  };
+  $("aiApply").onclick = () => {
+    if (!lastGen) return;
+    applyGeneratedPlan(lastGen);
+    renderPlan();
+    $("condition").value = db.condition;
+    $("aiApply").hidden = true;
+    $("msg2").textContent = "AI plan applied — Save & sync when ready.";
+  };
+
+  $("savePlan").onclick = async () => {
+    $("plan").querySelectorAll("[data-k]").forEach(el => {
+      const k = el.dataset.k, f = el.dataset.f;
+      if (f === "on") db.plan[k].on = el.checked;
+      else if (f === "mod") db.plan[k].mod = el.value.trim();
+      else db.plan[k][f] = +el.value;
+    });
+    db.days = +$("days").value;
+    db.painStop = +$("painStop").value;
+    db.painRise = +$("painRise").value;
+    db.condition = $("condition").value;
+    db.notes = $("notes").value.trim();
+    save();
+    if (!active) { $("msg2").textContent = "Saved on this device."; return; }
+    // push to patient code on server
+    setPatientCode(active.code);
+    try {
+      if (apiBase()) {
+        await api("/api/patients/" + active.code, {
+          method: "PUT",
+          body: JSON.stringify({
+            plan: db.plan, condition: db.condition, notes: db.notes,
+            days: db.days, painStop: db.painStop, painRise: db.painRise,
+            sessions: active.sessions || []
+          })
+        });
+        $("msg2").textContent = "Saved & synced to patient " + active.code;
+      } else {
+        $("msg2").textContent = "Saved locally (no API — start backend to sync).";
+      }
+    } catch (e) {
+      $("msg2").textContent = "Saved locally; sync failed: " + e.message;
+    }
+  };
+}
+</script>
+</body>
+</html>

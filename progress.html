@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Results – FlexUp</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main>
+  <div class="card">
+    <div class="row noprint">
+      <select id="ex" style="font-size:1.05em;padding:12px"></select>
+      <button id="print">🖨 Print</button>
+      <button id="csv">⬇ CSV</button>
+    </div>
+  </div>
+  <div id="report"></div>
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("My Results");
+for (const [k, e] of Object.entries(EXERCISES)) $("ex").add(new Option((ICON[k] || "") + " " + e.name, k));
+if (db.sessions.length) {
+  const last = db.sessions.at(-1).exercise;
+  if (EXERCISES[last]) $("ex").value = last;
+}
+
+function show() {
+  const k = $("ex").value;
+  const all = db.sessions.filter(s => s.exercise === k);
+  const s = all.slice(-20);
+
+  if (!s.length) {
+    $("report").innerHTML = `<div class="card"><div class="empty"><div class="icon">📈</div><p>No records yet for this exercise.<br>Complete a session to see results.</p></div></div>`;
+    return;
+  }
+
+  const m = s.filter(x => x.best !== null && x.best !== undefined);
+  const first = all.find(x => x.best != null);
+  const latest = m.at(-1);
+  const diff = first && latest ? latest.best - first.best : null;
+  const avgGood = (s.reduce((a, x) => a + (+x.good || 0), 0) / s.length).toFixed(1);
+  const avgPain = (s.reduce((a, x) => a + (+x.painAfter || 0), 0) / s.length).toFixed(1);
+
+  let insight = "";
+  if (diff !== null && m.length >= 3) {
+    if (diff >= 5) insight = `<div class="card ok"><p class="ok-text" style="margin:0;font-size:1.05em">🎉 Your ${EXERCISES[k].metric.toLowerCase()} improved by about ${diff}° since you started.</p></div>`;
+    else if (diff <= -5) insight = `<div class="card warn"><p style="margin:0">Angle is lower than when you started. Ask your therapist if this feels unexpected.</p></div>`;
+    else insight = `<div class="card"><p class="mut" style="margin:0">Angle is fairly stable. Showing up regularly still matters.</p></div>`;
+  }
+
+  $("report").innerHTML = `
+    <div class="card highlight">
+      <h2 style="margin-top:0">${ICON[k] || ""} ${EXERCISES[k].name}</h2>
+      <div class="kpis" style="margin-bottom:0">
+        <div class="kpi"><b>${all.length}</b><span>Sessions</span></div>
+        <div class="kpi"><b>${avgGood}</b><span>Avg good reps</span></div>
+        <div class="kpi"><b>${avgPain}/10</b><span>Avg pain after</span></div>
+        ${diff !== null ? `<div class="kpi"><b>${diff >= 0 ? "+" : ""}${diff}°</b><span>Change</span></div>` : ""}
+      </div>
+    </div>
+    ${insight}
+    <div class="card">
+      ${diff === null ? "" : `<p style="margin-top:0;font-size:1.05em">${EXERCISES[k].metric}: first <b>${first.best}°</b> → latest <b>${latest.best}°</b></p>`}
+      ${chart("Good reps per session", s.map(x => +x.good || 0), 0, Math.max(10, ...s.map(x => +x.good || 0)))}
+      ${m.length ? chart(EXERCISES[k].metric + " (degrees)", m.map(x => +x.best), 0, 180) : ""}
+      ${chart("Pain after exercise", s.map(x => +x.painAfter || 0), 0, 10)}
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">🗒 History</h2>
+      <div class="scroll">
+        <table>
+          <tr><th>Date</th><th>Good</th><th>Angle</th><th>Pain</th><th>Notes</th></tr>
+          ${[...s].reverse().map(x =>
+            `<tr${x.alert ? ' class="warn"' : ""}>
+              <td>${new Date(x.time).toLocaleDateString()}</td>
+              <td>${+x.good}/${+x.total}</td>
+              <td>${x.best ?? "–"}</td>
+              <td>${+x.painBefore}→${+x.painAfter}</td>
+              <td>${(x.tags || []).join(", ") || "–"}</td>
+            </tr>`).join("")}
+        </table>
+      </div>
+    </div>`;
+}
+
+$("ex").onchange = show;
+show();
+$("print").onclick = () => print();
+$("csv").onclick = () => db.sessions.length ? download("sessions.csv", db.sessions) : alert("No records yet.");
+</script>
+</body>
+</html>

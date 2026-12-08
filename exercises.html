@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exercises – FlexUp</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header></header>
+<main class="steps">
+  <div class="card danger" id="alertBanner" hidden>
+    <p class="warn" style="margin:0;font-size:1.05em">You have a safety alert. Tick the clearance box only after your physiotherapist says you may continue.</p>
+  </div>
+
+  <div class="card step">
+    <h2 style="margin-top:0">1. Choose exercise</h2>
+    <select id="ex" hidden></select>
+    <div class="tiles" id="tiles"></div>
+    <p id="info" style="margin:14px 0 6px;font-size:1.05em"></p>
+    <p id="breath" style="margin:0 0 6px">🌬 </p>
+    <p class="mut" id="why" style="margin:0"></p>
+  </div>
+
+  <div class="card step">
+    <h2 style="margin-top:0">2. Pain right now: <span id="painVal">0</span>/10 <span class="face" id="painFace">😀</span></h2>
+    <input type="range" id="pain" min="0" max="10" value="0" style="height:36px">
+    <div class="mut">0 = no pain · 10 = worst imaginable</div>
+  </div>
+
+  <div class="card step">
+    <h2 style="margin-top:0">3. Safety check</h2>
+    <label class="check" style="font-size:1.05em"><input type="checkbox" id="c1"> My therapist approved this exercise</label>
+    <label class="check" style="font-size:1.05em"><input type="checkbox" id="c2"> I agree to use the camera (video is not saved)</label>
+    <label class="check" style="font-size:1.05em"><input type="checkbox" id="c3"> I am alone in view and the floor is clear</label>
+    <div id="alertBox" hidden>
+      <label class="check warn" style="font-size:1.05em"><input type="checkbox" id="c4"> My physiotherapist cleared me after an alert</label>
+    </div>
+    <button class="pri btn-block" id="go" style="margin-top:16px;padding:16px;font-size:1.15em">📷 Start camera</button>
+    <p class="warn" id="err" style="margin-bottom:0"></p>
+  </div>
+
+  <div class="card mut">
+    <p style="margin:0"><strong>Tip:</strong> Keep <b>AR Game</b> on. Reach the glowing orb, hold if asked, then return <b>slowly</b>. Slow and controlled scores higher than speed.</p>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+<script>
+layout("Choose Exercise");
+
+const on = todayExercises();
+on.forEach(k => $("ex").add(new Option(EXERCISES[k].name, k)));
+
+const params = new URLSearchParams(location.search);
+if (params.get("ex") && on.includes(params.get("ex"))) $("ex").value = params.get("ex");
+
+if (!on.length) {
+  $("go").disabled = true;
+  $("err").textContent = "No exercise is prescribed. Ask your therapist.";
+}
+
+function tiles() {
+  $("tiles").innerHTML = on.map(k => {
+    const p = todaysPlan(k);
+    return `<button type="button" class="tile${$("ex").value === k ? " on" : ""}${db.todayDone[k] ? " finished" : ""}" data-k="${k}" style="padding:16px">
+      <span class="ic">${ICON[k] || "🏃"}</span><strong style="font-size:1.05em">${EXERCISES[k].name}</strong>
+      <small>${p.sets} × ${p.reps}${db.todayDone[k] ? " · done" : ""}</small></button>`;
+  }).join("");
+  $("tiles").querySelectorAll(".tile").forEach(b => b.onclick = () => { $("ex").value = b.dataset.k; show(); });
+}
+
+function show() {
+  const k = $("ex").value;
+  if (!k) return;
+  const p = todaysPlan(k);
+  const mod = (db.plan[k] && db.plan[k].mod) ? ` · Note: ${db.plan[k].mod}` : "";
+  $("info").textContent = `${p.sets} sets × ${p.reps} reps, hold ${p.hold}s. ${EXERCISES[k].view}${mod}`;
+  $("breath").textContent = "🌬 " + (EXERCISES[k].breath || "Breathe steadily. Never hold your breath.");
+  $("why").textContent = p.why;
+  tiles();
+}
+$("ex").onchange = show;
+show();
+
+const faces = v => v <= 1 ? "😀" : v <= 3 ? "🙂" : v <= 5 ? "😐" : v <= 7 ? "😣" : "😭";
+$("pain").oninput = () => { $("painVal").textContent = $("pain").value; $("painFace").textContent = faces(+$("pain").value); };
+
+const hasAlerts = openAlerts().length > 0;
+$("alertBox").hidden = !hasAlerts;
+$("alertBanner").hidden = !hasAlerts;
+
+$("go").onclick = () => {
+  const pain = +$("pain").value;
+  if (!["c1", "c2", "c3"].every(i => $(i).checked) || (hasAlerts && !$("c4").checked)) {
+    return $("err").textContent = "Please tick every required box first.";
+  }
+  if (pain >= db.painStop) {
+    return $("err").textContent = "Pain is too high today. Do not exercise. Contact your physiotherapist.";
+  }
+  db.current = {mode: "train", exercise: $("ex").value, painBefore: pain, at: Date.now()};
+  save();
+  location.href = "session.html";
+};
+</script>
+</body>
+</html>
