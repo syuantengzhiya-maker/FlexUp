@@ -308,7 +308,7 @@ function download(name, rows) {
    before loading app.js, or edit DEFAULT_API below.
    Without a server, generatePlanAI still works offline (rule engine).
 */
-const DEFAULT_API = (typeof window !== "undefined" && window.FLEXUP_API) || localStorage.getItem("flexup.api") || "";
+const DEFAULT_API = (typeof window !== "undefined" && window.FLEXUP_API) || localStorage.getItem("flexup.api") || "https://flexup-backend.onrender.com";
 function apiBase() {
   try { return (localStorage.getItem("flexup.api") || DEFAULT_API || "").replace(/\/$/, ""); }
   catch (e) { return DEFAULT_API.replace(/\/$/, ""); }
